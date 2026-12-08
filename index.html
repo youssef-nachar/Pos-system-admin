@@ -54,6 +54,11 @@
     .md h3 { margin: 0 0 4px }
     .ck { display: flex; align-items: center; gap: 9px; padding: 7px 0; border-bottom: 1px solid #f1f5f9; font-size: 14px; font-weight: 500; color: var(--ink); margin: 0 }
     .ck input { width: auto }
+    .tm { margin-top: 6px; font-size: 12px }
+    .tm summary { cursor: pointer; font-weight: 700; color: var(--pri); list-style: none }
+    .tm summary::-webkit-details-marker { display: none }
+    .tu { margin: 5px 0 0; padding: 5px 9px; background: #f8fafc; border-inline-start: 3px solid var(--grn); border-radius: 6px }
+    .tu.off { border-inline-start-color: #9ca3af; opacity: .65 }
   </style>
 </head>
 
@@ -76,7 +81,7 @@
       <div class="panel">
         <div class="tools">
           <div><label class="mut" style="margin-top:0">Search</label><input id="q"
-              placeholder="Shop name, email or phone"></div>
+              placeholder="Shop, user, email or phone"></div>
           <div><label class="mut" style="margin-top:0">Status</label><select id="fs">
               <option value="all">All</option>
               <option value="active">Active</option>
