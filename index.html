@@ -38,7 +38,7 @@
     .tools { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr auto; gap: 10px; align-items: end; margin-bottom: 12px }
     @media(max-width:800px) { .tools { grid-template-columns: 1fr 1fr } }
     .tw { overflow: auto }
-    table { width: 100%; border-collapse: collapse; min-width: 900px }
+    table { width: 100%; border-collapse: collapse; min-width: 980px }
     th, td { padding: 10px; text-align: start; border-bottom: 1px solid #eef2f7; font-size: 13px; vertical-align: middle }
     th { font-size: 11px; text-transform: uppercase; color: var(--mut); background: #f8fafc }
     .b { display: inline-block; border-radius: 20px; padding: 3px 10px; font-size: 11px; font-weight: 700 }
@@ -59,6 +59,36 @@
     .tm summary::-webkit-details-marker { display: none }
     .tu { margin: 5px 0 0; padding: 5px 9px; background: #f8fafc; border-inline-start: 3px solid var(--grn); border-radius: 6px }
     .tu.off { border-inline-start-color: #9ca3af; opacity: .65 }
+    .bar-r { display: flex; align-items: center; gap: 10px; flex-wrap: wrap }
+    .conn { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 4px 10px; border-radius: 20px; background: #ffffff1a }
+    .conn i { width: 8px; height: 8px; border-radius: 50%; background: #f59e0b }
+    .conn[data-s="on"] i { background: #22c55e }
+    .diag { background: #fef3c7; color: #78350f; padding: 9px 20px; font-size: 13px; border-bottom: 1px solid #fcd34d; word-break: break-all }
+    .diag code { background: #fde68a; padding: 1px 5px; border-radius: 5px }
+    .bulk { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; margin-bottom: 12px; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 12px }
+    .bulk select { width: auto; max-width: 280px }
+    .bulk .sep { flex: 1 }
+    th.cb, td.cb { width: 34px; padding-inline-end: 0 }
+    td.cb input, th.cb input { width: auto }
+    tr.sel { background: #f0f7ff }
+    .fchips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px }
+    .b.off { background: #f3f4f6; color: #4b5563; font-weight: 600 }
+    .b.add { background: #ede9fe; color: #5b21b6 }
+    .md.wide { max-width: 760px }
+    .presets { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0 6px }
+    .fg-h { margin: 14px 0 2px; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--mut) }
+    .sw { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid #f1f5f9; margin: 0; cursor: pointer; font-size: 14px; color: var(--ink) }
+    .sw input { position: absolute; opacity: 0; width: 0; height: 0 }
+    .sw .tg { flex: none; width: 40px; height: 22px; border-radius: 22px; background: #cbd5e1; position: relative; transition: background .2s }
+    .sw .tg:after { content: ""; position: absolute; top: 3px; inset-inline-start: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #0003; transition: transform .2s }
+    .sw input:checked + .tg { background: var(--grn) }
+    .sw input:checked + .tg:after { transform: translateX(18px) }
+    [dir=rtl] .sw input:checked + .tg:after { transform: translateX(-18px) }
+    .sw input:focus-visible + .tg { outline: 2px solid var(--pri); outline-offset: 2px }
+    .sw-t b { display: block; font-weight: 700 }
+    .sw-t small { color: var(--mut); font-size: 12px; font-weight: 400 }
+    .fsum { margin: 10px 0 0; font-size: 12px }
+    .lt-tbl { min-width: 560px }
   </style>
 </head>
 
@@ -74,8 +104,9 @@
     </form>
   </section>
   <div id="app" class="hidden">
-    <header class="bar"><b>🛠 ShopPOS Admin</b><span><span id="who" style="font-size:12px"></span> <button class="lt"
+    <header class="bar"><b>🛠 ShopPOS Admin</b><span class="bar-r"><span id="conn" class="conn" data-s="off" title="Realtime connection to Firebase"><i></i><span id="connT">Connecting…</span></span><button class="lt" id="logBtn">📜 Activity log</button><span id="who" style="font-size:12px"></span> <button class="lt"
           id="out">Sign out</button></span></header>
+    <div id="diag" class="diag hidden" role="alert"></div>
     <div class="page">
       <div class="stats" id="stats"></div>
       <div class="panel">
@@ -86,8 +117,10 @@
               <option value="all">All</option>
               <option value="active">Active</option>
               <option value="trial">Trial</option>
+              <option value="expiring">Expiring ≤ 7 days</option>
               <option value="expired">Expired</option>
               <option value="suspended">Suspended</option>
+              <option value="custom">Customised features</option>
             </select></div>
           <div><label class="mut" style="margin-top:0">Monthly price</label><input id="pm" type="number" min="0"
               step="any"></div>
@@ -95,10 +128,12 @@
               step="any"></div>
           <button class="lt" id="csv">Export CSV</button>
         </div>
+        <div id="bulk" class="bulk hidden"><b id="bulkN"></b><select id="bulkPreset" aria-label="Feature preset"></select><button class="pri" id="bulkApply">Apply</button><span class="sep"></span><button class="grn" data-bx="1">+1 mo</button><button class="grn" data-bx="3">+3 mo</button><button class="grn" data-bx="12">+12 mo</button><button class="lt" id="bulkClear">Clear</button></div>
         <div class="tw">
           <table>
             <thead>
               <tr>
+                <th class="cb"><input type="checkbox" id="selAll" aria-label="Select all shown shops"></th>
                 <th>Shop</th>
                 <th>Joined</th>
                 <th>Last seen</th>
