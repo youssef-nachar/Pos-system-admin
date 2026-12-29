@@ -104,7 +104,7 @@ function draw() {
   const V = view();
   $("rows").innerHTML = V.map(({ s, st }) => `<tr${sel.has(s.id) ? ' class="sel"' : ""}><td class="cb"><input type="checkbox" data-sel="${esc(s.id)}" ${sel.has(s.id) ? "checked" : ""} aria-label="Select ${esc(s.name || "shop")}"></td><td><b>${esc(s.name || "(no name)")}</b>${custom(s) ? '<span class="b cust">Customised</span>' : ""}<div class="mut">${esc(s.email || "")}${s.phone ? " · " + esc(s.phone) : ""}</div>${s.note ? `<div class="mut" style="font-size:12px">📝 ${esc(s.note)}</div>` : ""}${chips(s)}${teamHtml(s)}</td><td>${fmt(s.created)}</td><td>${fmt(s.lastSeen)}</td><td><span class="b ${st.k}">${esc(st.t)}</span></td>
 <td><select data-plan="${esc(s.id)}" style="width:auto"><option value="">—</option>${["monthly", "yearly", "gift"].map(p => `<option ${s.plan === p ? "selected" : ""}>${p}</option>`).join("")}</select></td><td>${endDate(s) ? fmt(endDate(s)) : "—"}${onTrial(s) ? '<div class="mut">trial</div>' : ""}</td>
-<td><div class="acts"><button class="grn" data-x="1" data-id="${esc(s.id)}">+1 mo</button><button class="grn" data-x="3" data-id="${esc(s.id)}">+3 mo</button><button class="grn" data-x="12" data-id="${esc(s.id)}">+12 mo</button><button class="lt" data-ft="${esc(s.id)}">⚙ Features</button><button class="${s.suspended === true ? "lt" : "red"}" data-sus="${esc(s.id)}">${s.suspended === true ? "Unsuspend" : "Suspend"}</button>${s.phone ? `<button class="lt" data-wa="${esc(s.id)}" title="WhatsApp renewal message">💬</button>` : ""}<button class="lt" data-cp="${esc(s.id)}" title="Copy shop ID">🆔</button></div></td></tr>`).join("") || '<tr><td colspan="8" class="mut">No shops.</td></tr>';
+<td><div class="acts"><button class="grn" data-x="1" data-id="${esc(s.id)}">+1 mo</button><button class="grn" data-x="3" data-id="${esc(s.id)}">+3 mo</button><button class="grn" data-x="12" data-id="${esc(s.id)}">+12 mo</button><button class="lt" data-ft="${esc(s.id)}">⚙ Features</button><button class="${s.suspended === true ? "lt" : "red"}" data-sus="${esc(s.id)}">${s.suspended === true ? "Unsuspend" : "Suspend"}</button>${s.phone ? `<button class="lt" data-wa="${esc(s.id)}" title="WhatsApp renewal message">💬</button>` : ""}<button class="lt" data-cp="${esc(s.id)}" title="Copy shop ID">🆔</button><button class="red" data-rm="${esc(s.id)}" title="Remove from this list">🗑</button></div></td></tr>`).join("") || '<tr><td colspan="8" class="mut">No shops.</td></tr>';
   const all = $("selAll"); all.checked = V.length > 0 && V.every(x => sel.has(x.s.id)); all.indeterminate = !all.checked && V.some(x => sel.has(x.s.id));
   renderBulk()
 }
@@ -193,8 +193,12 @@ document.querySelectorAll("[data-bx]").forEach(b => b.onclick = async () => {
 /* ---------- Row actions ---------- */
 $("rows").addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return;
-  const id = b.dataset.id || b.dataset.sus || b.dataset.wa || b.dataset.ft || b.dataset.cp, s = shops.find(x => x.id === id); if (!s) return;
+  const id = b.dataset.id || b.dataset.sus || b.dataset.wa || b.dataset.ft || b.dataset.cp || b.dataset.rm, s = shops.find(x => x.id === id); if (!s) return;
   if (b.dataset.ft) openFeatures(s)
+  else if (b.dataset.rm) {
+    if (!confirm(`Remove "${s.name || id}" from the admin list?\n\nUse this only after deleting the account in Firebase Authentication. The shop's data is not deleted. If the account still exists, it will appear again when the owner signs in, without its plan and paid date in this list.`)) return;
+    if (await go({ [`shopIndex/${id}`]: null }, "remove from list: " + (s.name || id), id)) await unpublish([id])
+  }
   else if (b.dataset.cp) { try { await navigator.clipboard.writeText(s.id); toast("Shop ID copied.") } catch (_) { prompt("Shop ID", s.id) } }
   else if (b.dataset.x) {
     const n = Number(b.dataset.x), { u, end } = extendUpd(s, n);
