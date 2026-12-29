@@ -3,7 +3,7 @@ import { getDatabase, ref, onValue, update, push, get, query, limitToLast, serve
 import { initializeAuth, browserSessionPersistence, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 if (window.top !== window.self) { document.documentElement.textContent = ""; throw new Error("Framing is not allowed"); }
 
-const $ = i => document.getElementById(i), D = 864e5, ADMIN_UID = "KFHcitZRtJRpBrOZkPcj4Dq8afu2";
+const $ = i => document.getElementById(i), D = 864e5, TRIAL_DAYS = 30, ADMIN_UID = "KFHcitZRtJRpBrOZkPcj4Dq8afu2";
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 /* ---------- Security-policy diagnostics ----------
@@ -49,10 +49,13 @@ let shops = [], off = null, offConn = null, connected = false; const sel = new S
 const toast = (t, bad) => { const x = $("toast"); x.textContent = t; x.style.background = bad ? "#b91c1c" : "#0f172a"; x.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => x.style.display = "none", 4200) };
 const fmt = v => Number(v) ? new Date(Number(v)).toLocaleDateString() : "—";
 const fmtT = v => Number(v) ? new Date(Number(v)).toLocaleString() : "—";
+const trialEnd = s => (Number(s.created) || 0) + TRIAL_DAYS * D;
+const endDate = s => Math.max(Number(s.paidUntil) || 0, trialEnd(s));
+const onTrial = s => !(Number(s.paidUntil) > Date.now()) && trialEnd(s) > Date.now();
 function status(s) {
   const n = Date.now(); if (s.suspended === true) return { k: "suspended", t: "Suspended" };
   if (Number(s.paidUntil) > n) { const d = Math.ceil((Number(s.paidUntil) - n) / D); return { k: "active", t: d <= 7 ? `Active · ${d}d left` : "Active", left: d } }
-  const te = Number(s.created) + 14 * D; if (te > n) { const d = Math.ceil((te - n) / D); return { k: "trial", t: "Trial · " + d + "d", left: d } }
+  const te = trialEnd(s); if (te > n) { const d = Math.ceil((te - n) / D); return { k: "trial", t: "Trial · " + d + "d", left: d } }
   return { k: "expired", t: "Expired" }
 }
 const expiring = st => (st.k === "active" || st.k === "trial") && st.left <= 7;
@@ -91,21 +94,25 @@ onAuthStateChanged(auth, async u => {
 /* ---------- List ---------- */
 function view() {
   const q = $("q").value.trim().toLowerCase(), f = $("fs").value;
-  return shops.map(s => ({ s, st: status(s) })).filter(x => (f === "all" || (f === "expiring" ? expiring(x.st) : f === "custom" ? custom(x.s) : x.st.k === f)) && (!q || [x.s.name, x.s.email, x.s.phone, ...team(x.s).flatMap(u => [u.name, u.email])].join(" ").toLowerCase().includes(q))).sort((a, b) => (Number(b.s.created) || 0) - (Number(a.s.created) || 0))
+  return shops.map(s => ({ s, st: status(s) })).filter(x => (f === "all" || (f === "expiring" ? expiring(x.st) : f === "custom" ? custom(x.s) : x.st.k === f)) && (!q || [x.s.name, x.s.email, x.s.phone, ...team(x.s).flatMap(u => [u.name, u.email])].join(" ").toLowerCase().includes(q))).sort((a, b) => $("so").value === "ending" ? (a.st.left ?? Infinity) - (b.st.left ?? Infinity) : $("so").value === "seen" ? (Number(b.s.lastSeen) || 0) - (Number(a.s.lastSeen) || 0) : (Number(b.s.created) || 0) - (Number(a.s.created) || 0))
 }
 function draw() {
   const pm = Number($("pm").value) || 0, py = Number($("py").value) || 0; localStorage.setItem("pm", pm); localStorage.setItem("py", py);
   const L = shops.map(s => ({ s, st: status(s) })), c = k => L.filter(x => x.st.k === k).length;
   const mrr = L.filter(x => x.st.k === "active").reduce((t, x) => t + (x.s.plan === "yearly" ? py / 12 : x.s.plan === "gift" ? 0 : pm), 0);
-  $("stats").innerHTML = [["Shops", shops.length], ["Team users", shops.reduce((t, s) => t + team(s).length, 0)], ["Active (paying)", c("active")], ["On trial", c("trial")], ["Expiring ≤ 7 days", L.filter(x => expiring(x.st)).length], ["Expired", c("expired")], ["Customised", shops.filter(custom).length], ["Est. monthly revenue", mrr.toFixed(2)]].map(([a, b]) => `<div class="stat"><small>${a}</small><b>${b}</b></div>`).join("");
+  $("stats").innerHTML = [["Shops", shops.length], ["Team users", shops.reduce((t, s) => t + team(s).length, 0)], ["Active (paying)", c("active")], ["On trial", c("trial")], ["Expiring ≤ 7 days", L.filter(x => expiring(x.st)).length], ["Expired", c("expired")], ["Customised", shops.filter(custom).length], ["Est. monthly revenue", mrr.toFixed(2)]].map(([a, b]) => { const k = STAT_FILTER[a]; return `<div class="stat${k ? " go" : ""}"${k ? ` data-f="${k}" role="button" tabindex="0"` : ""}><small>${a}</small><b>${b}</b></div>` }).join("");
   const V = view();
   $("rows").innerHTML = V.map(({ s, st }) => `<tr${sel.has(s.id) ? ' class="sel"' : ""}><td class="cb"><input type="checkbox" data-sel="${esc(s.id)}" ${sel.has(s.id) ? "checked" : ""} aria-label="Select ${esc(s.name || "shop")}"></td><td><b>${esc(s.name || "(no name)")}</b>${custom(s) ? '<span class="b cust">Customised</span>' : ""}<div class="mut">${esc(s.email || "")}${s.phone ? " · " + esc(s.phone) : ""}</div>${s.note ? `<div class="mut" style="font-size:12px">📝 ${esc(s.note)}</div>` : ""}${chips(s)}${teamHtml(s)}</td><td>${fmt(s.created)}</td><td>${fmt(s.lastSeen)}</td><td><span class="b ${st.k}">${esc(st.t)}</span></td>
-<td><select data-plan="${esc(s.id)}" style="width:auto"><option value="">—</option>${["monthly", "yearly", "gift"].map(p => `<option ${s.plan === p ? "selected" : ""}>${p}</option>`).join("")}</select></td><td>${fmt(s.paidUntil)}</td>
+<td><select data-plan="${esc(s.id)}" style="width:auto"><option value="">—</option>${["monthly", "yearly", "gift"].map(p => `<option ${s.plan === p ? "selected" : ""}>${p}</option>`).join("")}</select></td><td>${endDate(s) ? fmt(endDate(s)) : "—"}${onTrial(s) ? '<div class="mut">trial</div>' : ""}</td>
 <td><div class="acts"><button class="grn" data-x="1" data-id="${esc(s.id)}">+1 mo</button><button class="grn" data-x="3" data-id="${esc(s.id)}">+3 mo</button><button class="grn" data-x="12" data-id="${esc(s.id)}">+12 mo</button><button class="lt" data-ft="${esc(s.id)}">⚙ Features</button><button class="${s.suspended === true ? "lt" : "red"}" data-sus="${esc(s.id)}">${s.suspended === true ? "Unsuspend" : "Suspend"}</button>${s.phone ? `<button class="lt" data-wa="${esc(s.id)}" title="WhatsApp renewal message">💬</button>` : ""}<button class="lt" data-cp="${esc(s.id)}" title="Copy shop ID">🆔</button></div></td></tr>`).join("") || '<tr><td colspan="8" class="mut">No shops.</td></tr>';
   const all = $("selAll"); all.checked = V.length > 0 && V.every(x => sel.has(x.s.id)); all.indeterminate = !all.checked && V.some(x => sel.has(x.s.id));
   renderBulk()
 }
-["q", "fs", "pm", "py"].forEach(i => $(i).addEventListener(i === "fs" ? "change" : "input", draw));
+["q", "fs", "so", "pm", "py"].forEach(i => $(i).addEventListener(i === "fs" || i === "so" ? "change" : "input", draw));
+/* Stat tiles double as quick filters */
+const STAT_FILTER = { "Shops": "all", "Active (paying)": "active", "On trial": "trial", "Expiring ≤ 7 days": "expiring", "Expired": "expired", "Customised": "custom" };
+const pickStat = e => { const t = e.target.closest("[data-f]"); if (!t || (e.type === "keydown" && e.key !== "Enter")) return; $("fs").value = t.dataset.f; draw() };
+$("stats").addEventListener("click", pickStat); $("stats").addEventListener("keydown", pickStat);
 
 /* ---------- Writes ----------
    Every admin write is also recorded in adminLog (append-only, admin only; see database.rules.json).
@@ -199,7 +206,7 @@ $("rows").addEventListener("click", async e => {
     go({ [`shops/${id}/billing/suspended`]: v, [`shopIndex/${id}/suspended`]: v }, v ? "suspend" : "unsuspend", id)
   }
   else if (b.dataset.wa) {
-    const ph = String(s.phone).replace(/\D/g, "").replace(/^00/, ""), end = Number(s.paidUntil) || Number(s.created) + 14 * D, msg = `مرحباً، اشتراك محل ${s.name} في ShopPOS ${end > Date.now() ? "ينتهي" : "انتهى"} بتاريخ ${fmt(end)}. للتجديد تواصل معنا.`;
+    const ph = String(s.phone).replace(/\D/g, "").replace(/^00/, ""), end = endDate(s), msg = `مرحباً، ${onTrial(s) ? "الفترة التجريبية لمحل" : "اشتراك محل"} ${s.name} في ShopPOS ${onTrial(s) ? "تنتهي" : end > Date.now() ? "ينتهي" : "انتهى"} بتاريخ ${fmt(end)}. ${onTrial(s) ? "للاشتراك" : "للتجديد"} تواصل معنا.`;
     window.open("https://wa.me/" + ph + "?text=" + encodeURIComponent(msg), "_blank", "noopener")
   }
 });
@@ -209,7 +216,7 @@ $("rows").addEventListener("change", e => {
   if (v) go({ [`shops/${id}/billing/plan`]: v, [`shopIndex/${id}/plan`]: v }, "plan: " + v, id)
 });
 $("csv").onclick = () => {
-  const r = [["Shop", "Email", "Phone", "Joined", "Last seen", "Status", "Plan", "Paid until", "Hidden sections", "Add-ons", "Team users", "Team members"], ...shops.map(s => [s.name, s.email, s.phone, fmt(s.created), fmt(s.lastSeen), status(s).t, s.plan || "", fmt(s.paidUntil), hiddenMods(s).map(k => MLABEL[k]).join("; "), addons(s).join("; "), team(s).length, team(s).map(u => u.name + " <" + (u.email || "") + ">" + (u.active === true ? "" : " (disabled)")).join("; ")])],
+  const r = [["Shop", "Email", "Phone", "Joined", "Last seen", "Status", "Plan", "Paid until", "Trial ends", "Hidden sections", "Add-ons", "Team users", "Team members"], ...shops.map(s => [s.name, s.email, s.phone, fmt(s.created), fmt(s.lastSeen), status(s).t, s.plan || "", fmt(s.paidUntil), s.created ? fmt(trialEnd(s)) : "—", hiddenMods(s).map(k => MLABEL[k]).join("; "), addons(s).join("; "), team(s).length, team(s).map(u => u.name + " <" + (u.email || "") + ">" + (u.active === true ? "" : " (disabled)")).join("; ")])],
     c = r.map(a => a.map(v => { let t = String(v ?? ""); if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"` }).join(",")).join("\r\n"), a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["﻿" + c], { type: "text/csv" })); a.download = "shops.csv"; a.click()
 };
